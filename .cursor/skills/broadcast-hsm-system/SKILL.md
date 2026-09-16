@@ -49,7 +49,7 @@ Symptom of misconfig: `Knex: Timeout acquiring a connection. The pool is probabl
 - `channel.prefetch(prefetchCount)`
 - wrap the callback in try/catch
 - `channel.ack(msg)` on success, `channel.nack(msg, false, false)` on error (dead-letter, no requeue loop)
-- survive CloudAMQP `CONNECTION_FORCED` via reconnect in `config/rabbitmq.js` (heartbeat + backoff) and `restoreConsumers()` — do not `process.exit` on a dropped RMQ socket
+- survive CloudAMQP `CONNECTION_FORCED` via reconnect in `config/rabbitmq.js` (heartbeat + backoff) and `restoreConsumers()`. **One AMQP TCP connection per PM2 process** — `openConnection()` discards the previous socket before connecting so channel-close / crash-restart cannot leak idle connections. Do not `process.exit` on a dropped RMQ socket.
 
 Payloads are normalized in `src/helpers/failed_message.js` (`normalizeWhatsappQueuePayload`, `normalizeFailedQueuePayload`) because messages can arrive as a single object, a batch array, or DLX-redelivered raw payloads.
 
@@ -84,7 +84,7 @@ Providers: `one_engage_service.js` (default `1engage`) and `damcorp_service.js`.
 - **Batch cap**: `MAX_QUEUE_BATCH_SIZE` limits items per RabbitMQ message; worker splits oversized batches automatically.
 - **Prefetch**: `RABBITMQ_PREFETCH` and `RABBITMQ_FAILED_PREFETCH` ≤ `DB_POOL_MAX` per process.
 - **No metrics HTTP server in workers** — `config/metrics.js` only exports counters; never bind a port from worker imports (was port 3000 conflict).
-- **RabbitMQ reconnect**: CloudAMQP `CONNECTION_FORCED` / socket drop must reconnect with heartbeat (`RABBITMQ_HEARTBEAT`, default 30s) and exponential backoff in `config/rabbitmq.js`. Workers re-bind consumers via `restoreConsumers()`. SIGINT/SIGTERM still uses `closeRabbitMQ()` so reconnect does not fight shutdown.
+- **RabbitMQ reconnect**: CloudAMQP `CONNECTION_FORCED` / socket drop must reconnect with heartbeat (`RABBITMQ_HEARTBEAT`, default 30s) and exponential backoff in `config/rabbitmq.js`. Close the old socket (`discardCurrent`) before `amqp.connect` so CloudAMQP does not accumulate zombie connections. Workers re-bind consumers via `restoreConsumers()`. SIGINT/SIGTERM still uses `closeRabbitMQ()` so reconnect does not fight shutdown.
 - **Graceful shutdown**: workers and server register `SIGTERM`/`SIGINT` via `helpers/graceful_shutdown.js` → close RabbitMQ + Redis + `db.destroy()`.
 - **DB startup**: `config/database.js` retries `SELECT 1` (default 20 × 3s) instead of immediately `process.exit(1)` so Postgres recovery (`starting up`) does not crash-loop PM2.
 - **Security**: `ENABLE_STRESS_ENDPOINT=false` in production (disables `/api/monitor/stress-db`). Health check at `GET /api/health`.

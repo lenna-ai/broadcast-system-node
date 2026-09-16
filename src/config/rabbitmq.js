@@ -10,6 +10,7 @@ let connection = null;
 let channel = null;
 let intentionalClose = false;
 let reconnectPromise = null;
+let connectionGeneration = 0;
 const reconnectHandlers = [];
 
 const parseHeartbeat = () => {
@@ -18,6 +19,11 @@ const parseHeartbeat = () => {
 };
 
 const nextReconnectDelay = (attempt) => Math.min(1000 * (2 ** (attempt - 1)), 30000);
+
+const connectionName = () => [
+    process.env.name || 'broadcast-system-node',
+    process.env.NODE_APP_INSTANCE || process.pid,
+].join('-');
 
 const onReconnected = (handler) => {
     if (typeof handler === 'function') {
@@ -65,41 +71,98 @@ const setupTopology = async (mqChannel) => {
     );
 };
 
-const attachConnectionHandlers = (conn) => {
+const silentClose = async (resource) => {
+    if (!resource) return;
+    try {
+        resource.removeAllListeners();
+    } catch {
+        // ignore
+    }
+    try {
+        await resource.close();
+    } catch {
+        // already closed by broker
+    }
+};
+
+const discardCurrent = async () => {
+    const oldChannel = channel;
+    const oldConnection = connection;
+    channel = null;
+    connection = null;
+    await silentClose(oldChannel);
+    await silentClose(oldConnection);
+};
+
+const attachSocketHandlers = (conn, mqChannel, generation) => {
+    const isCurrent = () => generation === connectionGeneration && connection === conn;
+
     conn.on('error', (error) => {
         console.error('RabbitMQ connection error:', error.message);
     });
 
     conn.on('close', () => {
+        if (!isCurrent()) return;
         connection = null;
         channel = null;
         if (intentionalClose) return;
         console.error('RabbitMQ connection closed, reconnecting...');
         reconnectRabbitMQ();
     });
+
+    mqChannel.on('error', (error) => {
+        console.error('RabbitMQ channel error:', error.message);
+    });
+
+    mqChannel.on('close', () => {
+        if (!isCurrent()) return;
+        if (intentionalClose) return;
+        channel = null;
+        console.error('RabbitMQ channel closed, replacing connection...');
+        reconnectRabbitMQ();
+    });
 };
 
 const openConnection = async () => {
+    await discardCurrent();
+    connectionGeneration += 1;
+    const generation = connectionGeneration;
+
     const RABBITMQ_URL = process.env.RABBITMQ_URL || 'amqp://localhost:5672';
     console.log('Connecting to RabbitMQ...');
 
-    const conn = await amqp.connect(RABBITMQ_URL, { heartbeat: parseHeartbeat() });
+    const conn = await amqp.connect(RABBITMQ_URL, {
+        heartbeat: parseHeartbeat(),
+        clientProperties: {
+            connection_name: connectionName(),
+        },
+    });
+
+    if (intentionalClose || generation !== connectionGeneration) {
+        await silentClose(conn);
+        throw new Error('RabbitMQ connect superseded');
+    }
+
     try {
         const mqChannel = await conn.createChannel();
-        mqChannel.on('error', (error) => {
-            console.error('RabbitMQ channel error:', error.message);
-        });
         await setupTopology(mqChannel);
+
+        if (intentionalClose || generation !== connectionGeneration) {
+            await silentClose(mqChannel);
+            await silentClose(conn);
+            throw new Error('RabbitMQ connect superseded');
+        }
+
         connection = conn;
         channel = mqChannel;
-        attachConnectionHandlers(conn);
+        attachSocketHandlers(conn, mqChannel, generation);
         console.log('Global RabbitMQ Channel Established and Queues Asserted');
         return mqChannel;
     } catch (error) {
-        try {
-            await conn.close();
-        } catch {
-            // ignore
+        await silentClose(conn);
+        if (connection === conn) {
+            connection = null;
+            channel = null;
         }
         throw error;
     }
@@ -164,21 +227,8 @@ const getChannelOrConnect = async () => {
 
 const closeRabbitMQ = async () => {
     intentionalClose = true;
-
-    try {
-        if (channel) await channel.close();
-    } catch (error) {
-        console.error('Error closing RabbitMQ channel:', error.message);
-    }
-
-    try {
-        if (connection) await connection.close();
-    } catch (error) {
-        console.error('Error closing RabbitMQ connection:', error.message);
-    }
-
-    channel = null;
-    connection = null;
+    connectionGeneration += 1;
+    await discardCurrent();
 };
 
 module.exports = {
