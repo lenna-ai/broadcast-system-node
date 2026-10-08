@@ -3,6 +3,7 @@ const CONSTANTS = require('../config/constants');
 const { normalizeRecipients } = require('./whatsapp/utils/phone_utility');
 const OneEngageService = require('./whatsapp/one_engage_service');
 const DamcorpService = require('./whatsapp/damcorp_service');
+const WappinService = require('./whatsapp/wappin_service');
 const { saveBroadcastMessage } = require('../repositories/broadcast_repository');
 const { withParsedIntegrationData } = require('../helpers/integration_data');
 const { resolveCarouselCards } = require('./whatsapp/utils/content_utility');
@@ -25,7 +26,7 @@ class BroadcastListener {
                 return await service.handle(phone, request, optional);
             }
             if (provider === 'wappin') {
-                return { status: 'wappin_processed' };
+                return await service.handle(phone, request, optional);
             }
             throw new Error('Provider not found');
         } catch (error) {
@@ -48,6 +49,9 @@ class BroadcastListener {
                 await service.init(trx);
             } else if (provider === 'damcorp') {
                 service = new DamcorpService(withParsedIntegrationData(integration));
+                await service.init(trx);
+            } else if (provider === 'wappin') {
+                service = new WappinService(withParsedIntegrationData(integration));
                 await service.init(trx);
             }
 

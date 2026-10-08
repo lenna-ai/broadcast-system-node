@@ -1,4 +1,4 @@
-const { getContentProvider } = require('../src/services/whatsapp/utils/content_utility');
+const { getContentProvider, buildWappinTemplateComponents } = require('../src/services/whatsapp/utils/content_utility');
 
 const carouselPayload = {
     header: [],
@@ -267,5 +267,33 @@ describe('content_utility carousel', () => {
             text: 'HEADERNYA',
         });
         expect(header.parameters[0]).not.toHaveProperty('data');
+    });
+
+    it('builds wappin template components with deterministic body and media header', () => {
+        const components = buildWappinTemplateComponents({
+            params: ['John', '12345'],
+            category: 'UTILITY',
+            header: {
+                headerType: 'image',
+                mediaUrl: 'https://example.com/promo.jpg',
+            },
+        });
+
+        expect(components).toEqual([
+            {
+                type: 'body',
+                parameters: [
+                    { type: 'text', text: 'John' },
+                    { type: 'text', text: '12345' },
+                ],
+            },
+            {
+                type: 'header',
+                parameters: [{
+                    type: 'image',
+                    image: { link: 'https://example.com/promo.jpg' },
+                }],
+            },
+        ]);
     });
 });

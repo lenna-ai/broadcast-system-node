@@ -370,10 +370,58 @@ const getContentProvider = (type, optional) => {
         content = oneEngageContent(optional);
     } else if (type === 'damcorp') {
         content = damcorpContent(optional);
+    } else if (type === 'wappin') {
+        content = buildWappinTemplateComponents(optional);
     }
 
     return content;
 }
+
+const buildWappinTemplateComponents = (optional) => {
+    const components = [];
+    const params = optional?.params;
+    if (Array.isArray(params) && params.length) {
+        components.push({
+            type: 'body',
+            parameters: params.map((value) => ({
+                type: 'text',
+                text: String(value),
+            })),
+        });
+    }
+
+    const category = optional?.category;
+    if (category && category.toUpperCase() === 'AUTHENTICATION' && params?.[0] != null) {
+        components.push({
+            type: 'button',
+            sub_type: 'url',
+            index: '0',
+            parameters: [{
+                type: 'text',
+                text: String(params[0]),
+            }],
+        });
+    }
+
+    const header = optional?.header;
+    const headerType = header?.headerType;
+    if (header && headerType && headerType !== 'none' && headerType !== 'text' && header.mediaUrl) {
+        const mediaType = header.mediaType || getMediaTypeFromUrl(header.mediaUrl) || 'image';
+        const mediaPayload = { link: header.mediaUrl };
+        if (mediaType === 'document' && header.mediaName) {
+            mediaPayload.filename = String(header.mediaName).replace(/\s+/g, '-');
+        }
+        components.push({
+            type: 'header',
+            parameters: [{
+                type: mediaType,
+                [mediaType]: mediaPayload,
+            }],
+        });
+    }
+
+    return components;
+};
 
 const oneEngageContent = (optional) => {
     const content = [];
@@ -597,6 +645,7 @@ const damcorpContent = (optional) => {
 
 module.exports = {
     getContentProvider,
+    buildWappinTemplateComponents,
     extractCarouselCardsFromComponents,
     resolveCarouselCards,
 };
