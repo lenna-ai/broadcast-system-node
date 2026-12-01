@@ -26,6 +26,19 @@ module.exports = {
             // LEADS: 'leads_queue_v5',
             // FAILED_ROUTING_KEY: 'whatsapp_failed_route',
             // FAILED_EXCHANGE: 'broadcast_failed_exchange',
-        }
+        },
+        REPORT: {
+            EXCHANGE: process.env.RABBITMQ_REPORT_EXCHANGE_NAME || 'report',
+            QUEUES: {
+                TRAFFIC_USAGE_BUILD:
+                    process.env.RABBITMQ_REPORT_TRAFFIC_USAGE_QUEUE_NAME
+                    || 'report.traffic_usage.build',
+            },
+            ROUTING_KEYS: {
+                TRAFFIC_USAGE_BUILD:
+                    process.env.RABBITMQ_REPORT_TRAFFIC_USAGE_ROUTING_KEY
+                    || 'report.traffic_usage.build',
+            },
+        },
     }
 };

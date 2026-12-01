@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "nodemon server.js",
     "queue": "node src/workers/broadcast_worker.js",
+    "report-traffic-usage": "node src/workers/report_traffic_usage_worker.js",
     "failed-queue": "node src/workers/failed_worker.js",
     "start": "node src/index.js",
     "server": "node server.js",

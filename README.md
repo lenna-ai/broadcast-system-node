@@ -59,6 +59,7 @@ broadcast_worker               broadcast_adira_worker
 | `broadcast\|queue` | `src/workers/broadcast_worker.js` | fork | Consumer queue umum |
 | `broadcast\|queue\|adira` | `src/workers/broadcast_adira_worker.js` | fork | Consumer queue Adira |
 | `broadcast\|failed-queue` | `src/workers/failed_worker.js` | fork | Consumer pesan gagal |
+| `report\|traffic-usage` | `src/workers/report_traffic_usage_worker.js` | fork | Build Traffic Usage report (HTTP consume) |
 | `broadcast\|scheduler` | `src/scheduler.js` | fork | Cron jadwal broadcast |
 | `broadcast\|monitor` | `src/workers/monitor_worker.js` | fork | Alert crash PM2 |
 
@@ -69,8 +70,15 @@ broadcast_worker               broadcast_adira_worker
 | WhatsApp HSM (umum) | `broadcast_whatsapp_hsm_queue` | Antrean utama |
 | WhatsApp HSM Adira | `broadcast_whatsapp_hsm_adira` | Antrean khusus Adira |
 | Failed / DLQ | `broadcast_failed_queue` | Pesan gagal (dead-letter) |
+| Traffic Usage report build | `report.traffic_usage.build` | Params saja dari Laravel → HTTP `.../traffic-usage/build/consume` |
 
 Scheduler otomatis merutekan ke queue yang tepat berdasarkan field `client`/`provider` pada data broadcast — jika mengandung `adira`, pesan dikirim ke `broadcast_whatsapp_hsm_adira`.
+
+### Report Traffic Usage worker
+
+Laravel mem-publish JSON job ke exchange `report` (routing key `report.traffic_usage.build`). Worker `report|traffic-usage` (`src/workers/report_traffic_usage_worker.js`) membaca queue tersebut dan memanggil endpoint consume Laravel dengan header `X-Backdoor-Token`. Setelah build selesai, Laravel men-broadcast event socket `NotifTrafficUsageReport` ke UI.
+
+Env wajib: `OMNI_API_BASE_URL`, `OMNI_BACKDOOR_TOKEN`. Jalankan lokal: `yarn report-traffic-usage` atau lewat PM2 `report|traffic-usage`.
 
 ## Prasyarat
 

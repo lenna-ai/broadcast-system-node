@@ -69,6 +69,15 @@ const setupTopology = async (mqChannel) => {
         CONSTANTS.RABBITMQ.EXCHANGES.DLX,
         CONSTANTS.RABBITMQ.ROUTING_KEYS.FAILED
     );
+
+    const report = CONSTANTS.RABBITMQ.REPORT;
+    await mqChannel.assertExchange(report.EXCHANGE, 'direct', { durable: true });
+    await mqChannel.assertQueue(report.QUEUES.TRAFFIC_USAGE_BUILD, { durable: true });
+    await mqChannel.bindQueue(
+        report.QUEUES.TRAFFIC_USAGE_BUILD,
+        report.EXCHANGE,
+        report.ROUTING_KEYS.TRAFFIC_USAGE_BUILD
+    );
 };
 
 const silentClose = async (resource) => {

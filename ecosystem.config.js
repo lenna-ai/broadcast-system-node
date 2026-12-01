@@ -1,6 +1,7 @@
 const queueInstances = parseInt(process.env.PM2_QUEUE_INSTANCES, 10) || 2;
 const adiraQueueInstances = parseInt(process.env.PM2_ADIRA_QUEUE_INSTANCES, 10) || queueInstances;
 const failedQueueInstances = parseInt(process.env.PM2_FAILED_QUEUE_INSTANCES, 10) || 1;
+const reportTrafficUsageInstances = parseInt(process.env.PM2_REPORT_TRAFFIC_USAGE_INSTANCES, 10) || 1;
 
 const envBlocks = {
     env: {
@@ -54,6 +55,12 @@ module.exports = {
             name: 'broadcast|failed-queue',
             script: './src/workers/failed_worker.js',
             instances: failedQueueInstances,
+            ...workerAppConfig,
+        },
+        {
+            name: 'report|traffic-usage',
+            script: './src/workers/report_traffic_usage_worker.js',
+            instances: reportTrafficUsageInstances,
             ...workerAppConfig,
         },
         {
