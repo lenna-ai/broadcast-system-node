@@ -30,7 +30,7 @@ class WappinService {
         );
         this.getTokenApiUrl = await getExternalApiWithEndpoints(
             { category: 'channel', provider: EXTERNAL_API_PROVIDER },
-            { name: 'v1-token-get' },
+            { name: 'v1-users-login' },
             trx
         );
         this.baseUri = wappinApiBaseUrl(this.api?.base_url || '');
@@ -114,7 +114,7 @@ class WappinService {
     }
 
     getAuthHeader(integration_data = {}) {
-        const token = integration_data.tokenAPI ?? null;
+        const token = integration_data.tokenSWC ?? null;
         const headers = { 'Content-Type': 'application/json' };
         if (token) {
             headers.Authorization = 'Bearer ' + token;
@@ -125,12 +125,14 @@ class WappinService {
     async ensureTokenApi(integration) {
         const tokenData = integration.integration_data || {};
 
-        if (tokenData.tokenAPI && tokenData.tokenAPIExpired) {
+        if (tokenData.tokenSWC && tokenData.tokenSWCExpired) {
             const now = DateTime.now().setZone('Asia/Jakarta');
-            const expiresAt = DateTime.fromISO(tokenData.tokenAPIExpired).setZone('Asia/Jakarta');
-            const hoursUntilExpiry = expiresAt.diff(now, 'hours').hours;
+            let expiresAt = DateTime.fromISO(tokenData.tokenSWCExpired, { zone: 'Asia/Jakarta' });
+            if (!expiresAt.isValid) {
+                expiresAt = DateTime.fromSQL(tokenData.tokenSWCExpired, { zone: 'Asia/Jakarta' });
+            }
 
-            if (hoursUntilExpiry > 0) {
+            if (expiresAt.isValid && expiresAt.diff(now, 'hours').hours > 0) {
                 return integration;
             }
         }
@@ -140,19 +142,20 @@ class WappinService {
 
     async refreshTokenApi(integration) {
         const data = integration.integration_data || {};
-        const clientId = data.clientId;
-        const secretKey = data.secretKey;
-        if (!clientId || !secretKey) {
+        const username = data.username;
+        const password = data.password;
+        if (!username || !password) {
             throw new Error(
-                `Wappin credentials missing for integration=${integration.id} (clientId/secretKey)`
+                `Wappin SWC credentials missing for integration=${integration.id} (username/password)`
             );
         }
 
-        const auth = Buffer.from(`${clientId}:${secretKey}`).toString('base64');
+        const auth = Buffer.from(`${username}:${password}`).toString('base64');
         const url = `${this.baseUri}${this.getTokenApiUrl?.endpoint || ''}`;
+        const method = this.getTokenApiUrl?.method || 'POST';
 
         const response = await fetch(url, {
-            method: 'POST',
+            method,
             headers: {
                 'Content-Type': 'application/json',
                 Authorization: `Basic ${auth}`,
@@ -165,13 +168,13 @@ class WappinService {
             responseData = JSON.parse(rawBody);
         } catch {
             throw new Error(
-                `Wappin get-token returned non-JSON (HTTP ${response.status}) ${url}: ${rawBody.slice(0, 200)}`
+                `Wappin login-swc returned non-JSON (HTTP ${response.status}) ${url}: ${rawBody.slice(0, 200)}`
             );
         }
 
         if (!response.ok) {
             throw new Error(
-                `Wappin get-token failed (HTTP ${response.status}) ${url}: ${rawBody.slice(0, 200)}`
+                `Wappin login-swc failed (HTTP ${response.status}) ${url}: ${rawBody.slice(0, 200)}`
             );
         }
 
@@ -179,9 +182,14 @@ class WappinService {
     }
 
     async saveTokenApi(integration, response) {
+        const user = response?.users?.[0];
+        if (!user?.token) {
+            throw new Error(`Wappin login-swc response missing token for integration=${integration.id}`);
+        }
+
         const data = integration.integration_data || {};
-        data.tokenAPI = response?.data?.access_token;
-        data.tokenAPIExpired = response?.data?.expired_datetime;
+        data.tokenSWC = user.token;
+        data.tokenSWCExpired = user.expired_after;
         integration.integration_data = data;
 
         const query = this.trx || this.db;
